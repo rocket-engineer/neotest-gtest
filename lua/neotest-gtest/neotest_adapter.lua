@@ -102,12 +102,29 @@ local function _raise_nodes_missing_executables(node_names)
   )
 end
 
+---Merge extra arguments and optional launch arguments
+---@param extra_args string|table
+---@param launch_args table
+local function merge_exe_arguments(extra_args, launch_args)
+  local args = {}
+
+  if launch_args ~= nil then
+    args = vim.tbl_deep_extend("force", extra_args, launch_args)
+  else
+    args = vim.tbl_deep_extend("keep", extra_args)
+  end
+
+  -- print("\nARGS: " .. vim.inspect(args))
+  return args
+end
+
 ---@class neotest-gtest.NeotestAdapter
 ---@field _tree neotest.Tree
 ---@field _extra_args string
 ---@field _strategy_name string
 ---@field _output_counter integer
 local NeotestAdapter = {}
+
 ---Creates a new NeotestAdapter, which is responsible for creating neotest run
 ---specs
 ---@param args neotest.RunArgs
@@ -131,7 +148,7 @@ function NeotestAdapter:build_specs()
   local specs = {}
 
   if config.launch_settings_provider ~= nil then
-    print("Run LAUNCH SETTINGS PROVIDER")
+    -- print("Run LAUNCH SETTINGS PROVIDER")
 
     -- variant if execution setup is provided
     -- step 1: Call provider function to get cwb, exe, args and envs?
@@ -139,55 +156,37 @@ function NeotestAdapter:build_specs()
     -- step 3: Construct specification
 
     local launch_settings = config.launch_settings_provider()
-    print("Current launch settings: " .. vim.inspect(launch_settings))
+    -- print("Current launch settings: " .. vim.inspect(launch_settings))
+
+    -- check if cwd and exe were found (args and envs are optional)
+    local cwd, exe = launch_settings.cwd, launch_settings.exe
+    if cwd == nil or exe == nil then
+      error("Provided cwd or exe parameters are empty.")
+      -- return nil
+    end
+
+    -- create argument list
+    -- TODO: Make merging work (remove duplicates etc)
+    local args = merge_exe_arguments(self._extra_args, launch_settings.args or {})
+    local envs = launch_settings.envs or {}
+    -- print("ARGS: " .. vim.inspect(args))
+    -- print("ENVS: " .. vim.inspect(envs))
+
+    -- establish nodes to executable assignment
+    local exe2nodes = self:_try_group_nodes_by_executable()
+    -- print("EXE2NODES: " .. vim.inspect(exe2nodes))
+    local nodes = exe2nodes[exe]
+    specs[#specs + 1] = self:_build_spec_for_executable(exe, nodes, args, cwd, envs)
+  else
+    local exe2nodes = self:_try_group_nodes_by_executable()
+    for exe, nodes in pairs(exe2nodes) do
+      local spec = self:_build_spec_for_executable(exe, nodes, self._extra_args)
+      -- spec.prebuild_cb = config.build_callback
+      specs[#specs + 1] = spec
+    end
   end
-
-  --   --   -- check if cwd and exe were found (args and envs are optional)
-  --   --   local cwd, exe = launch_settings.cwd, launch_settings.exe
-  --   --   if cwd == nil or exe == nil then
-  --   --     error("Provided cwd or exe parameters are empty.")
-  --   --     -- return nil
-  --   --   end
-  --   --
-  --   --   -- create argument list
-  --   --   -- TODO: Make everything work
-  --   --   local args = merge_exe_arguments(self._extra_args, launch_settings.args)
-  --   --
-  --   --   -- establish nodes to executable assignment
-  --   --   local exe2nodes = self:_try_group_nodes_by_executable()
-  --   --   -- TODO: Directly retrieve nodes and assign it to executable
-  --   --   -- local nodes = nil
-  --   --   -- local spec = self:_build_spec_for_executable(exe, executable2nodes.nodes)
-  --   --   -- specs[#specs + 1] = spec
-  --   --   -- specs[1] = self:_build_spec_for_executable(exe, nodes, args, cwd, env)
-  --   --
-  --   --   for _, nodes in pairs(exe2nodes) do
-  --   --     local spec = self:_build_spec_for_executable(exe, nodes, args, cwd)
-  --   --     specs[#specs + 1] = spec
-  --   --   end
-  -- else
-
-  local exe2nodes = self:_try_group_nodes_by_executable()
-  for exe, nodes in pairs(exe2nodes) do
-    local spec = self:_build_spec_for_executable(exe, nodes, self._extra_args)
-    -- spec.prebuild_cb = config.build_callback
-    specs[#specs + 1] = spec
-  end
-
-  -- end
 
   return specs
-
-  -- OLD IMPLEMENTATION
-  --
-  -- local executable2nodes = self:_try_group_nodes_by_executable()
-  --
-  -- local specs = {}
-  -- for executable, nodes in pairs(executable2nodes) do
-  --   local spec = self:_build_spec_for_executable(executable, nodes)
-  --   specs[#specs + 1] = spec
-  -- end
-  -- return specs
 end
 
 ---@return table<string, neotest.Tree> executable2nodes
@@ -215,17 +214,21 @@ function NeotestAdapter:_get_nodes_by_ids(node_ids)
   end, node_ids)
 end
 
----@param executable string
----@param nodes neotest.Tree[]
----@return neotest.RunSpec
+---@param executable string The executable.
+---@param nodes neotest.Tree[] All nodes associated to the executable.
+---@param args string|table The arguments for the executable.
+---@param cwd? string The current working directory for the run.
+---@param env? table The environemnt variables for the run.
+---@return neotest.RunSpec The run specifications.
 ---@private
-function NeotestAdapter:_build_spec_for_executable(executable, nodes)
+function NeotestAdapter:_build_spec_for_executable(executable, nodes, args, cwd, env)
   nodes = get_filterable_nodes(nodes)
   local filters = get_filters_for_nodes(nodes)
   local results_path = utils.new_results_dir({
     history_size = config.history_size,
   }) .. "/test_result_" .. self._output_counter .. ".json"
 
+  -- create argument
   local command = vim.tbl_flatten({
     executable,
     "--gtest_filter=" .. table.concat(filters, ":"),
@@ -233,10 +236,13 @@ function NeotestAdapter:_build_spec_for_executable(executable, nodes)
     -- By default disabled when redirected to a file, but we want to enable it
     -- because we preserve shell colors.
     "--gtest_color=yes",
-    self._extra_args,
+    args,
   })
+  -- print("FILTERS: " .. vim.inspect(filters))
+  -- print("COMMAND: " .. vim.inspect(command))
 
-  return {
+  -- create run specs
+  local run_specs = {
     cwd = utils.normalized_root(vim.loop.cwd()),
     command = command,
     context = {
@@ -245,6 +251,19 @@ function NeotestAdapter:_build_spec_for_executable(executable, nodes)
     },
     strategy = self:_make_strategy_for_command(command),
   }
+
+  -- extend run specs: current working directory
+  if cwd ~= nil then
+    run_specs["cwd"] = cwd
+  end
+
+  -- extend run specs: environemnt variables
+  if env ~= nil then
+    run_specs["env"] = env
+  end
+
+  -- print("RUN SPECS: " .. vim.inspect(run_specs))
+  return run_specs
 end
 
 ---@param nodes neotest.Tree[]
