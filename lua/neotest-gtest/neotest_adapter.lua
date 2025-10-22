@@ -128,14 +128,66 @@ end
 ---nil and notifies the user in case of error
 ---@return neotest.RunSpec[]|nil
 function NeotestAdapter:build_specs()
-  local executable2nodes = self:_try_group_nodes_by_executable()
-
   local specs = {}
-  for executable, nodes in pairs(executable2nodes) do
-    local spec = self:_build_spec_for_executable(executable, nodes)
+
+  if config.launch_settings_provider ~= nil then
+    print("Run LAUNCH SETTINGS PROVIDER")
+
+    -- variant if execution setup is provided
+    -- step 1: Call provider function to get cwb, exe, args and envs?
+    -- step 2: Retrieve all nodes
+    -- step 3: Construct specification
+
+    local launch_settings = config.launch_settings_provider()
+    print("Current launch settings: " .. vim.inspect(launch_settings))
+  end
+
+  --   --   -- check if cwd and exe were found (args and envs are optional)
+  --   --   local cwd, exe = launch_settings.cwd, launch_settings.exe
+  --   --   if cwd == nil or exe == nil then
+  --   --     error("Provided cwd or exe parameters are empty.")
+  --   --     -- return nil
+  --   --   end
+  --   --
+  --   --   -- create argument list
+  --   --   -- TODO: Make everything work
+  --   --   local args = merge_exe_arguments(self._extra_args, launch_settings.args)
+  --   --
+  --   --   -- establish nodes to executable assignment
+  --   --   local exe2nodes = self:_try_group_nodes_by_executable()
+  --   --   -- TODO: Directly retrieve nodes and assign it to executable
+  --   --   -- local nodes = nil
+  --   --   -- local spec = self:_build_spec_for_executable(exe, executable2nodes.nodes)
+  --   --   -- specs[#specs + 1] = spec
+  --   --   -- specs[1] = self:_build_spec_for_executable(exe, nodes, args, cwd, env)
+  --   --
+  --   --   for _, nodes in pairs(exe2nodes) do
+  --   --     local spec = self:_build_spec_for_executable(exe, nodes, args, cwd)
+  --   --     specs[#specs + 1] = spec
+  --   --   end
+  -- else
+
+  local exe2nodes = self:_try_group_nodes_by_executable()
+  for exe, nodes in pairs(exe2nodes) do
+    local spec = self:_build_spec_for_executable(exe, nodes, self._extra_args)
+    -- spec.prebuild_cb = config.build_callback
     specs[#specs + 1] = spec
   end
+
+  -- end
+
   return specs
+
+  -- OLD IMPLEMENTATION
+  --
+  -- local executable2nodes = self:_try_group_nodes_by_executable()
+  --
+  -- local specs = {}
+  -- for executable, nodes in pairs(executable2nodes) do
+  --   local spec = self:_build_spec_for_executable(executable, nodes)
+  --   specs[#specs + 1] = spec
+  -- end
+  -- return specs
 end
 
 ---@return table<string, neotest.Tree> executable2nodes
