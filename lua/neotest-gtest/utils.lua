@@ -88,6 +88,73 @@ function M.normalize_path(path)
   return Path:new(path):absolute()
 end
 
+local function find_last_occurrance(s, sep)
+  local lastIndex = nil
+  local p = string.find(s, sep, 1)
+  lastIndex = p
+
+  while p do
+    p = string.find(s, sep, p + 1, true)
+    if p then
+      lastIndex = p
+    end
+  end
+
+  lastIndex = lastIndex + #sep - 1
+  -- print(lastIndex)
+
+  return lastIndex
+end
+
+local function coincide_strings(pre, post)
+  local final = ""
+
+  -- print("Pre:  " .. pre)
+  -- print("Post: " .. post)
+
+  -- find first sub path in post
+  local s, e = post:find("/")
+  local sub = string.sub(post, 1, s - 1)
+  -- print("SUB: " .. sub)
+
+  -- find coinciding path
+  s, e = pre:find(sub, 1, true)
+  sub = string.sub(pre, s, #pre)
+  -- print("SUB: " .. sub)
+
+  -- find remaining sub path in post
+  s, e = post:find(sub, 1, true)
+  -- print("CHECK: " .. vim.inspect(e))
+
+  final = pre .. post:sub(e + 1, #post)
+
+  return final
+end
+
+function M.normalize_path_with_root(path, root)
+  -- print("Pre: " .. path)
+  -- print("Root: " .. root)
+  if path:sub(1, 1) == "~" and (path:sub(2, 2) == Path.path.sep or #path == 1) then
+    path = os.getenv("HOME") .. path:sub(2)
+  end
+  if #path ~= 1 and vim.endswith(path, Path.path.sep) then
+    path = path:sub(1, -2)
+  end
+
+  if path:sub(1, 3) == "../" then
+    local start = find_last_occurrance(path, "../")
+    -- print("CHECK: " .. vim.inspect(start))
+    local post = string.sub(path, start + 1, #path)
+    -- print("POST: " .. post)
+
+    path = coincide_strings(root, post)
+  end
+
+  -- print("Final: " .. path)
+
+  return path
+end
+
 ---Encodes a path in a way that it can be used as a file name. Guaranteed to
 ---encode different paths differently.
 ---@param path string the path to encode. Must be a valid path or the result may

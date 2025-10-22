@@ -21,7 +21,25 @@ function Report:new(gtest_data, node)
 end
 
 function Report:position_id()
-  return self._node:data().id
+  if self._position_id == nil then
+    local test = self._gtest_json
+
+    -- create absolute file path
+    local abs_file = ""
+    if config.launch_settings_provider ~= nil then
+      local launch_settings = config.launch_settings_provider()
+      -- print("SRC: " .. launch_settings.src_dir)
+
+      -- print("File1: " .. test.file)
+      abs_file = utils.normalize_path_with_root(test.file, launch_settings.src_dir)
+      -- print("File2: " .. abs_file)
+    else
+      abs_file = utils.normalize_path(test.file)
+    end
+
+    self._position_id = table.concat({ abs_file, test.classname, test.name }, "::")
+  end
+  return self._position_id
 end
 
 ---@param full_output string Path to a text file with full test output
@@ -256,7 +274,7 @@ function ReportConverter:_notify_if_incomplete_results(results)
   -- or filter for things only inside spec
   if #missing > 0 then
     local message = string.format(
-      [[Gtest executable %s did not produce results for the following tests: %s. 
+      [[Gtest executable %s did not produce results for the following tests: %s.
       Most likely, the executable for these nodes is not configured correctly.]],
       self._spec.command[1],
       table.concat(missing, ", ")
