@@ -1,5 +1,6 @@
 local lib = require("neotest.lib")
 local executables = require("neotest-gtest.executables")
+local ui = require("neotest-gtest.executables.ui")
 local utils = require("neotest-gtest.utils")
 local config = require("neotest-gtest.config")
 
@@ -154,6 +155,9 @@ function NeotestAdapter:build_specs()
     -- step 1: Call provider function to get cwb, exe, args and envs?
     -- step 2: Retrieve all nodes
     -- step 3: Construct specification
+
+    -- register executable
+    ui._configure_executable_async()
 
     local launch_settings = config.launch_settings_provider()
     -- print("Current launch settings: " .. vim.inspect(launch_settings))

@@ -3,17 +3,31 @@ local nio = require("nio")
 
 local GlobalRegistry = require("neotest-gtest.executables.global_registry")
 local utils = require("neotest-gtest.utils")
+local config = require("neotest-gtest.config")
 local M = {}
 
 function M._configure_executable_async()
-  local root2positions = M._get_marked_root2positions()
-  if not M._check_something_is_marked(root2positions) then
-    return
+  local executable
+  local root2positions = {}
+
+  if config.launch_settings_provider ~= nil then
+    local launch_settings = config.launch_settings_provider()
+    local root = launch_settings.root
+    local marked_position = launch_settings.pos
+
+    executable = launch_settings.exe
+    root2positions = {}
+    root2positions[root] = { marked_position }
+  else
+    root2positions = M._get_marked_root2positions()
+    if not M._check_something_is_marked(root2positions) then
+      return
+    end
+    local common_executable = M._common_executable_for_positions(root2positions)
+    local marked_roots = vim.tbl_keys(root2positions)
+    local executables = GlobalRegistry:list_executables(marked_roots)
+    executable = M._select_or_create_executable(executables, common_executable)
   end
-  local common_executable = M._common_executable_for_positions(root2positions)
-  local marked_roots = vim.tbl_keys(root2positions)
-  local executables = GlobalRegistry:list_executables(marked_roots)
-  local executable = M._select_or_create_executable(executables, common_executable)
 
   if executable ~= nil then
     for root, positions in pairs(root2positions) do
